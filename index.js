@@ -9,15 +9,17 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const GUILD_ID = process.env.GUILD_ID;
 const LOG_CHANNEL_ID = process.env.LOG_CHANNEL_ID;
 const STAFF_ROLE_ID = process.env.STAFF_ROLE_ID || "1511853901937119322";
-const WELCOME_CHANNEL_ID = "1525993415593168916"; // قناة الترحيب الجديدة
+const WELCOME_CHANNEL_ID = "1525993415593168916";
 const VOICE_REWARD_TIME = 2 * 60 * 60 * 1000;
+
+// رولات التحقق
+const DEFAULT_ROLE_ID = "1526250842003476661"; // الرول اللي كيتعطى عند الدخول
+const VERIFIED_ROLE_ID = "1525942917674303678"; // الرول اللي كيتعطى بعد التحقق
 
 const INVITES_NEEDED = 5;
 
-// صورة الترحيب الجديدة
 const WELCOME_IMAGE_URL = "https://chatgpt.com/backend-api/estuary/content?id=file_00000000eb6072439652c5d349b85508&ts=495537&p=fs&cid=1&sig=7952eac30b4572855fd6544fe2a6809768e3e2e276de58c4aee84021fb43b2b3&v=0";
 
-// قناة اللوغات
 const LOG_CHANNEL_ID_FIXED = process.env.LOG_CHANNEL_ID || "1511854023127339088";
 
 if (!BOT_TOKEN) {
@@ -264,6 +266,19 @@ async function sendWelcome(member) {
         return;
     }
 
+    // إضافة الرول الافتراضي
+    const defaultRole = member.guild.roles.cache.get(DEFAULT_ROLE_ID);
+    if (defaultRole) {
+        try {
+            await member.roles.add(defaultRole);
+            console.log(`✅ Added default role to ${member.user.tag}`);
+        } catch (error) {
+            console.error(`❌ Failed to add default role: ${error.message}`);
+        }
+    } else {
+        console.log(`⚠️ Default role ${DEFAULT_ROLE_ID} not found!`);
+    }
+
     const welcomeEmbed = new EmbedBuilder()
         .setColor(0x5865F2)
         .setTitle(`🎉 Welcome ${member.user.username} to **Morphx Community**!`)
@@ -283,6 +298,53 @@ async function sendWelcome(member) {
         .setTimestamp();
 
     await welcomeChannel.send({ content: `${member.toString()}`, embeds: [welcomeEmbed] });
+}
+
+// ============================================
+// VERIFICATION PANEL
+// ============================================
+async function createVerificationPanel(channel) {
+    // مسح الرسائل القديمة
+    try {
+        const messages = await channel.messages.fetch({ limit: 10 });
+        await channel.bulkDelete(messages);
+    } catch (error) {
+        console.log('Could not delete old messages');
+    }
+
+    const embed = new EmbedBuilder()
+        .setColor(0x5865F2)
+        .setTitle('✅ VERIFICATION')
+        .setDescription(
+            `> **Welcome to Morphx Community!**\n\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+            `**📌 HOW TO VERIFY**\n` +
+            `• Click the **Verify** button below\n` +
+            `• You will receive the verified role\n` +
+            `• Access all channels and features\n\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+            `**⚡ REQUIREMENTS**\n` +
+            `• Read the rules\n` +
+            `• Be respectful to others\n` +
+            `• Have fun! 🎉\n\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+            `*Click the button below to verify your account*`
+        )
+        .setImage(WELCOME_IMAGE_URL)
+        .setThumbnail(channel.guild.iconURL({ dynamic: true, size: 256 }))
+        .setFooter({ text: "Morphx Community • Verification System" })
+        .setTimestamp();
+
+    const row = new ActionRowBuilder()
+        .addComponents(
+            new ButtonBuilder()
+                .setCustomId('verify_button')
+                .setLabel('✅ Verify')
+                .setStyle(ButtonStyle.Success)
+                .setEmoji('✅')
+        );
+
+    await channel.send({ embeds: [embed], components: [row] });
 }
 
 // ============================================
@@ -319,7 +381,6 @@ async function banUser(message, args) {
             .setTimestamp();
         await message.reply({ embeds: [embed] });
         
-        // Log to log channel
         const logChannel = message.guild.channels.cache.get(LOG_CHANNEL_ID_FIXED);
         if (logChannel) {
             await logChannel.send({ embeds: [embed] });
@@ -698,24 +759,8 @@ client.on('messageCreate', async (message) => {
     const { member, channel, guild, author } = message;
     
     // ========== ACCOUNT COMMANDS ==========
-    if (cmd === 'stoke') {
-        const embed = new EmbedBuilder()
-            .setColor(0x5865F2)
-            .setTitle('📊 Account Stock')
-            .setDescription('Current available accounts:')
-            .addFields(
-                { name: '🎮 Steam', value: `${accounts.steam.length} accounts`, inline: true },
-                { name: '📺 Netflix', value: `${accounts.netflix.length} accounts`, inline: true },
-                { name: '🎵 Spotify', value: `${accounts.spotify.length} accounts`, inline: true },
-                { name: '💬 Discord', value: `${accounts.discord.length} accounts`, inline: true },
-                { name: '📦 Other', value: `${accounts.other.length} accounts`, inline: true },
-                { name: '📊 Total', value: `${getTotalAccounts()} accounts`, inline: true }
-            )
-            .setFooter({ text: `Requested by ${author.tag}` })
-            .setTimestamp();
-        await message.reply({ embeds: [embed] });
-        return;
-    }
+    
+    // تم حذف -stoke
     
     if (cmd === 'add') {
         if (!isStaff(member)) {
@@ -867,6 +912,17 @@ client.on('messageCreate', async (message) => {
         return;
     }
     
+    // ========== VERIFICATION PANEL ==========
+    if (cmd === 'verif') {
+        if (!isStaff(member)) {
+            return message.reply('❌ You don\'t have permission to use this command!');
+        }
+        
+        await createVerificationPanel(channel);
+        await message.reply('✅ Verification panel created!');
+        return;
+    }
+    
     // ========== CLEAR ALL ACCOUNTS ==========
     if (cmd === 'clearall') {
         if (!isStaff(member)) {
@@ -919,15 +975,79 @@ client.on('messageCreate', async (message) => {
             .setTitle('📋 Bot Commands')
             .setDescription('**Prefix:** `-`')
             .addFields(
-                { name: '🎮 Account System', value: '`-stoke` - Show accounts\n`-claim` - Claim account (5 invites)\n`-invites` - Check invites\n`-add` - Add accounts (Staff)', inline: false },
+                { name: '✅ Verification', value: '`-verif` - Create verification panel (Staff)', inline: false },
+                { name: '🎮 Account System', value: '`-claim` - Claim account (5 invites)\n`-invites` - Check invites\n`-add` - Add accounts (Staff)', inline: false },
                 { name: '🛡️ Moderation', value: '`-ban @user [reason]`\n`-kick @user [reason]`\n`-mute @user <time> [reason]`\n`-unmute @user`\n`-warn @user [reason]`\n`-clear <1-100>`\n`-lock` / `-unlock`\n`-slowmode <seconds>`', inline: false },
                 { name: '🎤 Voice Reward', value: 'Stay **2 hours** in voice channel = 1 free account!', inline: false },
-                { name: '🎁 Welcome', value: 'New members get a welcome message!', inline: false }
+                { name: '🎁 Welcome & Roles', value: 'New members get default role\nVerification gives verified role', inline: false }
             )
             .setFooter({ text: `Requested by ${author.tag}` })
             .setTimestamp();
         await message.reply({ embeds: [embed] });
         return;
+    }
+});
+
+// ============================================
+// VERIFICATION BUTTON HANDLER
+// ============================================
+client.on('interactionCreate', async (interaction) => {
+    if (!interaction.isButton()) return;
+    if (interaction.customId !== 'verify_button') return;
+
+    const member = interaction.member;
+    const guild = interaction.guild;
+
+    // التحقق من وجود الرول
+    const defaultRole = guild.roles.cache.get(DEFAULT_ROLE_ID);
+    const verifiedRole = guild.roles.cache.get(VERIFIED_ROLE_ID);
+
+    if (!verifiedRole) {
+        return interaction.reply({ 
+            content: '❌ Verified role not found! Please contact an administrator.',
+            ephemeral: true 
+        });
+    }
+
+    // إزالة الرول الافتراضي إذا كان موجود
+    if (defaultRole && member.roles.cache.has(DEFAULT_ROLE_ID)) {
+        try {
+            await member.roles.remove(defaultRole);
+            console.log(`✅ Removed default role from ${member.user.tag}`);
+        } catch (error) {
+            console.error(`❌ Failed to remove default role: ${error.message}`);
+        }
+    }
+
+    // إضافة رول التحقق
+    try {
+        await member.roles.add(verifiedRole);
+        
+        const embed = new EmbedBuilder()
+            .setColor(0x22C55E)
+            .setTitle('✅ Verification Successful!')
+            .setDescription(`**${member.user.tag}**, you have been successfully verified!\n\nYou now have access to all channels.\n\nEnjoy your stay in **Morphx Community**! 🎉`)
+            .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setTimestamp();
+
+        await interaction.reply({ embeds: [embed], ephemeral: true });
+
+        // Log
+        const logChannel = guild.channels.cache.get(LOG_CHANNEL_ID_FIXED);
+        if (logChannel) {
+            const logEmbed = new EmbedBuilder()
+                .setColor(0x22C55E)
+                .setTitle('✅ User Verified')
+                .setDescription(`**User:** ${member.user.tag} (<@${member.id}>)\n**Time:** <t:${Math.floor(Date.now() / 1000)}:F>`)
+                .setTimestamp();
+            await logChannel.send({ embeds: [logEmbed] });
+        }
+    } catch (error) {
+        console.error(`❌ Failed to verify ${member.user.tag}:`, error.message);
+        await interaction.reply({ 
+            content: '❌ Failed to verify you. Please contact an administrator.',
+            ephemeral: true 
+        });
     }
 });
 
@@ -942,7 +1062,7 @@ client.once('ready', async () => {
     console.log(`📦 Total Accounts: ${getTotalAccounts()}`);
     console.log('');
     console.log('📝 Commands:');
-    console.log('  -stoke      - Show account stock');
+    console.log('  -verif      - Create verification panel (Staff)');
     console.log('  -add        - Add accounts (staff only)');
     console.log('  -claim      - Claim an account');
     console.log('  -invites    - Check invite count');
@@ -958,6 +1078,8 @@ client.once('ready', async () => {
     console.log('  -help       - Show help');
     console.log('');
     console.log(`🎁 Welcome System: Active (Channel: ${WELCOME_CHANNEL_ID})`);
+    console.log(`👑 Default Role: ${DEFAULT_ROLE_ID}`);
+    console.log(`✅ Verified Role: ${VERIFIED_ROLE_ID}`);
     console.log('🚀 Bot is ready!');
     
     client.user.setActivity(`-help | ${INVITES_NEEDED} invites = 1 account`, { type: 3 });
